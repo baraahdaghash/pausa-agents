@@ -1,0 +1,11 @@
+.env
+*.db
+__pycache__/
+.pytest_cache/
+.coverage
+coverage.xml
+htmlcov/
+report.xml
+.ruff_cache/
+.venv/
+spike/results*.json
