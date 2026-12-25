@@ -1,0 +1,70 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main, develop]
+
+permissions:
+  contents: read
+  pull-requests: read  # Gitleaks reads the PR's commits
+
+jobs:
+  quality:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install
+        run: pip install -r requirements-dev.txt
+
+      - name: Lint (Ruff)
+        run: |
+          ruff check .
+          ruff format --check .
+
+      - name: Static analysis (Bandit)
+        run: bandit -r app -ll
+
+      - name: Dependency audit (pip-audit)
+        run: pip-audit -r requirements.txt
+
+      - name: Secret scan (Gitleaks)
+        uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Tests + coverage (fails under 80%)
+        run: pytest --junitxml=report.xml --cov-report=xml --cov-report=html
+
+      - name: Test summary
+        if: always() && hashFiles('report.xml') != ''
+        run: |
+          python - <<'EOF' >> "$GITHUB_STEP_SUMMARY"
+          import xml.etree.ElementTree as ET
+          t = ET.parse("report.xml").getroot()
+          t = t if t.tag == "testsuite" else t[0]
+          c = ET.parse("coverage.xml").getroot()
+          print("## Test report")
+          print(f"| tests | failed | errors | skipped | coverage |")
+          print(f"|---|---|---|---|---|")
+          print(f"| {t.get('tests')} | {t.get('failures')} | {t.get('errors')} | {t.get('skipped')} "
+                f"| {float(c.get('line-rate')) * 100:.1f}% |")
+          EOF
+
+      - name: Upload reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-and-coverage-report
+          path: |
+            report.xml
+            coverage.xml
+            htmlcov/
